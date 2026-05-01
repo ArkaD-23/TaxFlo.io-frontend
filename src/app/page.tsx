@@ -1,66 +1,143 @@
-import Image from "next/image";
+"use client";
+
+import { useState, useEffect } from "react";
 import styles from "./page.module.css";
 
+type OCRResult = {
+  id?: number;
+  gstin: string;
+  total_amount: number;
+  raw_text: string;
+  created_at?: string;
+};
+
 export default function Home() {
+  const [file, setFile] = useState<File | null>(null);
+  const [result, setResult] = useState<OCRResult | null>(null);
+  const [invoices, setInvoices] = useState<OCRResult[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchInvoices();
+  }, []);
+
+  const fetchInvoices = async () => {
+    try {
+      const response = await fetch("http://localhost:8080/api/invoices");
+      if (response.ok) {
+        const data = await response.json();
+        setInvoices(data || []);
+      }
+    } catch (err) {
+      console.error("Failed to fetch invoices", err);
+    }
+  };
+
+  const handleUpload = async () => {
+    if (!file) return;
+
+    setLoading(true);
+    setError(null);
+    setResult(null);
+
+    const formData = new FormData();
+    formData.append("invoice", file);
+
+    try {
+      const response = await fetch("http://localhost:8080/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!response.ok) {
+        throw new Error("Upload failed");
+      }
+
+      const data: OCRResult = await response.json();
+      setResult(data);
+      fetchInvoices(); // Refresh the list
+    } catch (err) {
+      setError("Failed to process invoice. Is the backend running?");
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <div className={styles.page}>
+    <div className={styles.container}>
+      <header className={styles.header}>
+        <h1>TaxFlo.io</h1>
+        <p>GST Reconciliation for Freelancers & SMEs</p>
+      </header>
+
       <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>To get started, edit the page.tsx file.</h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
+        <section className={styles.uploadSection}>
+          <h2>Upload Invoice</h2>
+          <div className={styles.dropzone}>
+            <input
+              type="file"
+              onChange={(e) => setFile(e.target.files?.[0] || null)}
+              accept="image/*,application/pdf"
             />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+            <button 
+              onClick={handleUpload} 
+              disabled={!file || loading}
+              className={styles.button}
+            >
+              {loading ? "Processing..." : "Process Invoice"}
+            </button>
+          </div>
+          {error && <p className={styles.error}>{error}</p>}
+        </section>
+
+        {result && (
+          <section className={styles.resultSection}>
+            <h2>Extraction Result</h2>
+            <div className={styles.resultCard}>
+              <div className={styles.field}>
+                <strong>GSTIN:</strong> <span>{result.gstin || "Not found"}</span>
+              </div>
+              <div className={styles.field}>
+                <strong>Total Amount:</strong> <span>₹{result.total_amount.toFixed(2)}</span>
+              </div>
+              <details className={styles.rawText}>
+                <summary>View Raw OCR Text</summary>
+                <pre>{result.raw_text}</pre>
+              </details>
+            </div>
+          </section>
+        )}
+
+        <section className={styles.historySection}>
+          <h2>Invoice History</h2>
+          {invoices.length === 0 ? (
+            <p>No invoices uploaded yet.</p>
+          ) : (
+            <div className={styles.invoiceGrid}>
+              {invoices.map((inv) => (
+                <div key={inv.id} className={styles.historyCard}>
+                  <div className={styles.historyHeader}>
+                    <strong>ID: #{inv.id}</strong>
+                    <span>{inv.created_at ? new Date(inv.created_at).toLocaleDateString() : ""}</span>
+                  </div>
+                  <div className={styles.field}>
+                    <strong>GSTIN:</strong> {inv.gstin || "N/A"}
+                  </div>
+                  <div className={styles.field}>
+                    <strong>Amount:</strong> ₹{inv.total_amount.toFixed(2)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </main>
+
+      <footer className={styles.footer}>
+        <p>© 2026 TaxFlo.io - Built for India's Tax Administration 3.0</p>
+      </footer>
     </div>
   );
 }
